@@ -1,0 +1,37 @@
+// Cloudflare settings for this project.
+// The "worker" is your BACKEND. The "assets" folder (dist) is your built FRONTEND.
+{
+	"name": "covid-site",
+	"main": "worker/index.js",
+	"compatibility_date": "2025-09-01",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		// Send every /api/ request to the backend first (never the webpage).
+		"run_worker_first": ["/api/*"]
+	},
+	// Public, non-secret settings. Secrets (private key, passcode) are NOT here.
+	"vars": {
+		"SNOWFLAKE_ACCOUNT": "JQNUWPO-IQ85000",
+		"SNOWFLAKE_USER": "COVID_WEB_USER",
+		"SNOWFLAKE_ROLE": "COVID_READER",
+		"SNOWFLAKE_WAREHOUSE": "COVID_WEB_WH",
+		// Which AI the agents use: "gemini" (Google, free tier) or "cortex" (Snowflake; not on trial accounts)
+		"LLM_PROVIDER": "gemini",
+		"GEMINI_MODEL": "gemini-3.5-flash-lite"
+	},
+	// THE AUTOMATION'S TRIGGER: run every Monday at 14:00 UTC (8am Mountain Daylight Time).
+	"triggers": {
+		"crons": [
+			"0 14 * * 1"
+		]
+	},
+	// Storage for the automation's reports. Replace the id with the one printed by:
+	//   npx wrangler kv namespace create REPORTS
+	"kv_namespaces": [
+		{
+			"binding": "REPORTS",
+			"id": "e88b7e1d10f743bb8ebf096e10ebf944"
+		}
+	]
+}

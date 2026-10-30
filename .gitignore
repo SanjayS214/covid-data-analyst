@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+# Secrets: never commit these
+.dev.vars
+rsa_key.p8
+rsa_key.pub
+*.p8
