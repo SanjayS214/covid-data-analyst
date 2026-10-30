@@ -1,6 +1,7 @@
 # COVID Data Analyst: 3 AI agents + 1 automation on Snowflake
 
-**Live site:** https://covid-site.sanjay-dev.workers.dev
+**Live site:** https://covid-site.sanjay-dev.workers.dev  
+**Code:** https://github.com/SanjayS214/covid-data-analyst  
 **Built by:** Sanjay Sudhakar, AI Club at CU Boulder, Applied AI Development Program capstone
 
 ## The problem and the user
