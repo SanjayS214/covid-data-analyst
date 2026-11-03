@@ -3,6 +3,12 @@ dist/
 .wrangler/
 # Secrets: never commit these
 .dev.vars
+.dev.vars.*
+.env
+.env.*
+*.pem
+*.key
+*.p8
+*.p12
 rsa_key.p8
 rsa_key.pub
-*.p8

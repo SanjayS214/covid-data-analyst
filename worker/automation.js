@@ -54,37 +54,28 @@ export async function runAutomation(env, trigger) {
   mark("4. Quality gate", `${gate.status === "published" ? "Published" : gate.status === "needs_review" ? "Held for human review" : "Failed"}: ${gate.reason}`);
 
   // 5. SAVE
-  const id = `${now.toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 7)}`;
-  const report = {
-    id,
-    createdAt: now.toISOString(),
-    trigger,
-    status: gate.status,
-    statusReason: gate.reason,
-    review: null,
-    ...result,
-    log,
-  };
+  // Security fix (Fred's point 9): no shared index that two runs could overwrite. Each report is
+  // its own KV entry, and its short summary rides along as that entry's metadata. The key starts
+  // with an "inverted" timestamp so a plain prefix listing comes back newest first, with no cut-off.
+  const id = `${String(9999999999999 - now.getTime()).padStart(13, "0")}-${crypto.randomUUID().slice(0, 6)}`;
+  const report = { id, createdAt: now.toISOString(), trigger, status: gate.status, statusReason: gate.reason, review: null, ...result, log };
   if (!env.REPORTS) {
     mark("5. Save", "Skipped: REPORTS storage is not set up (see README).");
     return report;
   }
-  await env.REPORTS.put(`report:${id}`, JSON.stringify(report));
-  const index = JSON.parse((await env.REPORTS.get("reports:index")) || "[]");
-  index.unshift(summary(report));
-  await env.REPORTS.put("reports:index", JSON.stringify(index.slice(0, 50)));
   mark("5. Save", `Saved report ${id}`);
 
-  // 6. ANNOUNCE (only published reports become the site's "latest")
-  if (gate.status === "published") {
-    await env.REPORTS.put("reports:latest", id);
-    mark("6. Announce", "Set as the latest published briefing on the website");
-  } else {
-    mark("6. Announce", "Not announced: waiting for a human decision");
-  }
-  await env.REPORTS.put(`report:${id}`, JSON.stringify({ ...report, log }));
-  return { ...report, log };
+  // 6. ANNOUNCE: a published report automatically becomes the newest "published" entry the site shows.
+  mark("6. Announce", gate.status === "published" ? "Published: it now appears as the latest briefing" : "Not announced: waiting for a human decision");
+  await saveReport(env, report);
+  return report;
 }
+
+export async function saveReport(env, report) {
+  await env.REPORTS.put(`${REPORT_PREFIX}${report.id}`, JSON.stringify(report), { metadata: summary(report) });
+}
+
+export const REPORT_PREFIX = "r2:";
 
 export function summary(r) {
   return {
@@ -92,7 +83,7 @@ export function summary(r) {
     createdAt: r.createdAt,
     trigger: r.trigger,
     status: r.status,
-    question: r.question,
-    headline: r.writer?.headline || null,
+    question: String(r.question || "").slice(0, 200),
+    headline: String(r.writer?.headline || "").slice(0, 160) || null,
   };
 }

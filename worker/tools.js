@@ -8,24 +8,44 @@ import { runQuery, TABLE } from "./snowflake.js";
 const MAX_ROWS = 200; // most rows any query may return
 const ROWS_SHOWN_TO_AGENT = 25; // the agent sees a preview, not the whole result
 
-// ---------- GUARDRAIL: only safe, read-only SQL gets through ----------
+// ---------- GUARDRAIL: only safe, read-only SQL on the one COVID table ----------
+// (Hardened after Fred's review: a keyword list alone can be dodged with comments or quoting.)
 const FORBIDDEN =
-  /\b(insert|update|delete|merge|create|alter|drop|grant|revoke|truncate|call|put|get|copy|use|execute|undrop|set|unset|begin|commit|rollback|remove|list)\b/i;
+  /\b(insert|update|delete|merge|create|alter|drop|grant|revoke|truncate|call|put|get|copy|use|execute|undrop|set|unset|begin|commit|rollback|remove|list|show|describe)\b/i;
+// System / metadata lookups that could reveal account details.
+const METADATA =
+  /\b(information_schema|account_usage|snowflake|result_scan|current_\w+|system\$\w*|identifier|table|lateral|flatten|getvariable)\b|\$\$/i;
+const ALLOWED_TABLES = new Set(["JHU_COVID_19", "PUBLIC.JHU_COVID_19", "COVID19_EPIDEMIOLOGICAL_DATA.PUBLIC.JHU_COVID_19"]);
 
 export function checkSql(input) {
   let sql = String(input || "").trim().replace(/;+\s*$/, "");
   if (!sql) return { ok: false, reason: "Empty SQL." };
   if (sql.length > 4000) return { ok: false, reason: "SQL is too long (max 4,000 characters)." };
-  if (sql.includes(";")) return { ok: false, reason: "Only one statement is allowed (no semicolons)." };
-  if (!/^(select|with)\b/i.test(sql)) return { ok: false, reason: "Only SELECT queries are allowed." };
-  const bad = sql.replace(/'[^']*'/g, "''").match(FORBIDDEN); // ignore words inside 'text'
+  // Look at the SQL with text literals blanked out, so words inside 'quotes' can't trick the checks.
+  const bare = sql.replace(/'(?:[^']|'')*'/g, "''");
+  if (/--|\/\*|\*\/|\/\//.test(bare)) return { ok: false, reason: "Comments are not allowed in queries." };
+  if (bare.includes('"')) return { ok: false, reason: "Quoted identifiers are not allowed." };
+  if (bare.includes(";")) return { ok: false, reason: "Only one statement is allowed (no semicolons)." };
+  if (!/^(select|with)\b/i.test(bare)) return { ok: false, reason: "Only SELECT queries are allowed." };
+  const bad = bare.match(FORBIDDEN);
   if (bad) return { ok: false, reason: `The keyword "${bad[0].toUpperCase()}" is not allowed. Read-only SELECT queries only.` };
-  if (!/jhu_covid_19/i.test(sql)) return { ok: false, reason: "Queries must use the JHU_COVID_19 table." };
+  const meta = bare.match(METADATA);
+  if (meta) return { ok: false, reason: `"${meta[0]}" is not allowed: only the COVID data table can be queried.` };
+
+  // Every FROM / JOIN must read the COVID table or a named step (CTE) defined in this query.
+  const ctes = new Set([...bare.matchAll(/(?:\bwith|,)\s*([a-z_][a-z0-9_]*)\s+as\s*\(/gi)].map((m) => m[1].toUpperCase()));
+  const sources = [...bare.matchAll(/\b(?:from|join)\s+([^\s(),]+)/gi)].map((m) => m[1].toUpperCase());
+  if (sources.length === 0) return { ok: false, reason: "The query must read FROM the JHU_COVID_19 table." };
+  for (const t of sources) {
+    if (!ALLOWED_TABLES.has(t) && !ctes.has(t)) return { ok: false, reason: `Table "${t}" is not allowed. Only JHU_COVID_19 can be queried.` };
+  }
+  if (/\bfrom\s+[^\s(),]+(\s+(as\s+)?[a-z_][a-z0-9_]*)?\s*,/i.test(bare))
+    return { ok: false, reason: "Comma joins are not allowed; use one table." };
 
   // Always cap how many rows come back.
   const limit = sql.match(/\blimit\s+(\d+)(\s+offset\s+\d+)?\s*$/i);
   if (limit) {
-    if (Number(limit[1]) > MAX_ROWS) sql = sql.replace(/\blimit\s+\d+/i, `LIMIT ${MAX_ROWS}`);
+    if (Number(limit[1]) > MAX_ROWS) sql = sql.replace(/\blimit\s+\d+(?=[^]*$)/i, `LIMIT ${MAX_ROWS}`);
   } else {
     sql = `${sql}\nLIMIT ${MAX_ROWS}`;
   }
@@ -65,7 +85,7 @@ export const TOOLS = {
           note: r.rows.length > ROWS_SHOWN_TO_AGENT ? `Showing first ${ROWS_SHOWN_TO_AGENT} of ${r.rows.length} rows.` : undefined,
         };
       } catch (err) {
-        return { ok: false, error: err.message.slice(0, 500) };
+        return { ok: false, error: err.sqlMessage ? `Snowflake rejected the query: ${err.sqlMessage}` : "Snowflake query failed." };
       }
     },
   },
@@ -84,7 +104,7 @@ export const TOOLS = {
         );
         return { ok: true, matches: r.rows.map((x) => x.COUNTRY_REGION) };
       } catch (err) {
-        return { ok: false, error: err.message.slice(0, 500) };
+        return { ok: false, error: "Country lookup failed." };
       }
     },
   },

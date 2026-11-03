@@ -56,7 +56,13 @@ export async function runQuery(env, sql, params = [], { timeout = 30 } = {}) {
   }
 
   if (res.status !== 200) {
-    throw new Error(`Snowflake error (HTTP ${res.status}): ${body.message || "unknown error"}`);
+    // Security: the browser only ever sees "Snowflake query failed". The full message goes to
+    // the server logs (err.detail), and the SQL error text (err.sqlMessage) is given only to the
+    // agent that wrote the query, so it can fix its own SQL.
+    const err = new Error("Snowflake query failed");
+    err.detail = `Snowflake HTTP ${res.status}: ${body.message || "unknown error"}`;
+    err.sqlMessage = String(body.message || "").slice(0, 300);
+    throw err;
   }
 
   const columns = body.resultSetMetaData.rowType.map((c) => ({ name: c.name, type: c.type }));

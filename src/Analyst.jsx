@@ -67,20 +67,18 @@ export default function Analyst() {
     }
 
     try {
+      // Security: only Agent 1 gets the question. After that the browser just passes the runId;
+      // the server keeps the real queries and verdicts, so nobody can fake them.
       let p = await step("Data Planner", "planner", { question: text });
-      let c = await step("Fact Checker", "checker", { question: text, planner: p.output, queries: p.queries });
+      const runId = p.runId;
+      let c = await step("Fact Checker", "checker", { runId });
       let revisions = 0;
       if (c.output.verdict === "fail") {
         revisions = 1;
-        p = await step("Data Planner", "planner", { question: text, feedback: c.output.problems, queries: c.queries }, 1);
-        c = await step("Fact Checker", "checker", { question: text, planner: p.output, queries: p.queries }, 1);
+        p = await step("Data Planner", "planner", { runId, revise: true }, 1);
+        c = await step("Fact Checker", "checker", { runId }, 1);
       }
-      const w = await step("Report Writer", "writer", {
-        question: text,
-        planner: p.output,
-        checker: c.output,
-        queries: c.queries,
-      });
+      const w = await step("Report Writer", "writer", { runId });
       setResult({
         question: text,
         planner: p.output,
@@ -90,6 +88,8 @@ export default function Analyst() {
         usage,
         revisions,
         durationMs: Date.now() - t0,
+        status: w.gate?.status === "published" ? "passed" : w.gate?.status,
+        statusReason: w.gate?.reason,
       });
     } catch (err) {
       setError(err.message);

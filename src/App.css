@@ -272,6 +272,7 @@ pre {
 .log li span { color: var(--text-secondary); }
 .review { border-color: color-mix(in srgb, var(--warn) 45%, var(--grid)); background: linear-gradient(180deg, var(--warn-bg), transparent 80%), var(--surface); }
 .review h3 { color: var(--warn); }
+.run-row input { min-width: 180px; flex: 0 1 220px; font: inherit; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
 .review input { font: inherit; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
 
 /* ---------- data explorer ---------- */

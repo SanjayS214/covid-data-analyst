@@ -42,22 +42,27 @@ Each agent runs the same loop (`worker/agents/runAgent.js`): **goal → reason �
 
 **Why agents here and automation there:** writing and checking SQL for a new question needs judgment, so that's an agent. Scheduling, ordering, the publish rule and saving are predictable, so they're plain code.
 
-## Guardrails
+## Guardrails and security
 
-- **Least privilege:** the site logs in as `COVID_WEB_USER` with the read-only `COVID_READER` role. It physically cannot change or delete data.
-- **SQL filter** (`worker/tools.js`): only single `SELECT`/`WITH` statements; blocked keywords; results capped at 200 rows.
-- **Step limits:** Planner 5, Checker 4, Writer 3, and at most 1 revision.
-- **Output validation:** each agent's final answer is checked in code (numbers must cite a query that actually ran; chart columns must exist). Bad output is sent back to the agent to fix.
-- **Rate limits:** at most 150 AI calls per hour site-wide, and a 2-minute cooldown on the automation.
-- **Human in the loop:** uncertain reports are held until a reviewer approves them with a passcode.
-- **Secrets:** the private key and passcode are Cloudflare secrets, never in this repo.
+Hardened after a security review by Fred Zorgdrager (each fix is marked `Security:` in the code).
+
+- **Least privilege:** the site logs in as `COVID_WEB_USER` with the `COVID_READER` role, which can only use one XSMALL warehouse and read the shared COVID database (shared Marketplace databases are read-only by nature). Verify with `SHOW GRANTS TO ROLE COVID_READER;`.
+- **SQL guardrail** (`worker/tools.js`): one `SELECT`/`WITH` statement; comments, quoted identifiers, write keywords and system/metadata lookups (`INFORMATION_SCHEMA`, `SNOWFLAKE.*`, `RESULT_SCAN`, `CURRENT_*`…) are rejected; every `FROM`/`JOIN` must be `JHU_COVID_19` or a CTE; results are capped at 200 rows. The Snowflake role is still the real wall.
+- **Server-side runs:** Agent 1 creates a run stored on the server under a random id. Agents 2 and 3 only receive that id, in a fixed order, so the browser cannot supply fake query results or a fake "pass".
+- **Code-checked numbers:** every key number must appear (within 0.5%) in the rows of the query it cites, or the Planner's answer is rejected. Calculated percentages are marked "not auto-checked", and the quality gate holds any report with an unchecked number for a human.
+- **Quality gate:** publish only if the Fact Checker passed with ≥ 0.7 confidence, the Writer didn't flag it, the Fact Checker ran its own query, and every key number was matched by code.
+- **Admin passcode** (`ADMIN_PASSCODE`, at least 12 characters) is required for "Run now", human review and `/api/debug`. It is compared in constant time, and a visitor is locked out for 15 minutes after 5 wrong guesses.
+- **Usage limits:** every AI call counts against an hourly budget of 80 (fails closed if storage is missing); per-visitor limits of 12 AI/admin requests and 60 public requests per minute; chart data is validated against the real country list and cached for 7 days; a 2-minute cooldown on the automation; step limits per agent and 60-second timeouts.
+- **Errors:** the browser gets a short message and a reference id; full Snowflake/AI errors go only to the server logs (the agent still sees its own SQL error so it can fix the query).
+- **Secrets:** the private key, Gemini key and admin passcode are Cloudflare secrets; `.gitignore` blocks `.dev.vars`, `.env*`, `*.pem`, `*.key` and key files.
+- **Known limits:** KV counters are approximate under heavy concurrent traffic (fine for a class demo; a Durable Object would make them exact). The AI's own pass/fail grade is still one input to the gate.
 
 ## Points of failure, and how much to trust it
 
 | Failure | What happens |
 |---|---|
 | Agent writes wrong SQL (wrong country, wrong case type, double-counting) | Fact Checker re-derives the number another way and sends it back |
-| AI states a number that isn't in the data | Code rejects key numbers that don't cite a real query; the checker compares claims to results |
+| AI states a number that isn't in the data | Code rejects any key number that isn't found in its cited query's results |
 | Snowflake or the AI is down | The agent stops and reports the error. Nothing is published |
 | Invalid JSON or a bad chart from the AI | Rejected and retried within the step limit |
 | Data limits | Data ends 2023-03-09; reported cases undercount infections. Shown as caveats |
@@ -68,11 +73,11 @@ Each agent runs the same loop (`worker/agents/runAgent.js`): **goal → reason �
 
 ```bash
 npm install
-# local secrets (never committed): put SNOWFLAKE_PRIVATE_KEY=..., REVIEW_PASSCODE=... and GEMINI_API_KEY=... in .dev.vars
+# local secrets (never committed): put SNOWFLAKE_PRIVATE_KEY=..., ADMIN_PASSCODE=... and GEMINI_API_KEY=... in .dev.vars
 npm run dev                                  # http://localhost:8787
 npx wrangler kv namespace create REPORTS     # once; paste the id into wrangler.jsonc
 npx wrangler secret put SNOWFLAKE_PRIVATE_KEY < rsa_key.p8
-npx wrangler secret put REVIEW_PASSCODE
+npx wrangler secret put ADMIN_PASSCODE        # at least 12 characters
 npx wrangler secret put GEMINI_API_KEY
 npm run deploy
 ```

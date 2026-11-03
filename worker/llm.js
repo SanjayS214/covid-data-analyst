@@ -5,16 +5,19 @@
 // Backup:  Google Gemini (set LLM_PROVIDER = "gemini" and a GEMINI_API_KEY secret).
 // =====================================================================
 import { runQuery } from "./snowflake.js";
+import { spendAiCall } from "./security.js";
 
 /**
  * system   = the agent's job description and rules
  * messages = the conversation so far: [{ role: "user" | "assistant", content }]
  * returns  { text, usage: { input, output }, model, ms }
  */
-export async function callLLM(env, system, messages, modelOverride) {
+export async function callLLM(env, system, messages) {
+  // Security: every single AI call is counted against the hourly budget (Fred's point 3).
+  await spendAiCall(env);
   const provider = (env.LLM_PROVIDER || "cortex").toLowerCase();
   const started = Date.now();
-  const result = provider === "gemini" ? await callGemini(env, system, messages, modelOverride) : await callCortex(env, system, messages);
+  const result = provider === "gemini" ? await callGemini(env, system, messages) : await callCortex(env, system, messages);
   return { ...result, ms: Date.now() - started };
 }
 
@@ -54,9 +57,9 @@ const GEMINI_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gem
 let thinkingSupported = true; // turned off automatically if a model rejects the setting
 let workingGeminiModel = null; // remember which one worked
 
-async function callGemini(env, system, messages, modelOverride) {
+async function callGemini(env, system, messages) {
   if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret is missing.");
-  const candidates = modelOverride ? [modelOverride] : [...new Set([workingGeminiModel, env.GEMINI_MODEL, ...GEMINI_FALLBACKS].filter(Boolean))];
+  const candidates = [...new Set([workingGeminiModel, env.GEMINI_MODEL, ...GEMINI_FALLBACKS].filter(Boolean))];
   let lastError;
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
@@ -86,7 +89,11 @@ async function callGemini(env, system, messages, modelOverride) {
       continue; // try the next model name
     }
     if (res.status === 429) throw new Error("Gemini free-tier rate limit reached. Wait a minute and try again.");
-    if (!res.ok) throw new Error(`Gemini error (HTTP ${res.status}): ${body.error?.message || "unknown"}`);
+    if (!res.ok) {
+      const err = new Error("The AI service returned an error");
+      err.detail = `Gemini HTTP ${res.status}: ${body.error?.message || "unknown"}`;
+      throw err;
+    }
     workingGeminiModel = model;
     const parts = body.candidates?.[0]?.content?.parts || [];
     return {

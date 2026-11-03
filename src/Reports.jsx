@@ -19,6 +19,7 @@ export default function Reports() {
   const [list, setList] = useState(null);
   const [selected, setSelected] = useState(null);
   const [running, setRunning] = useState(false);
+  const [passcode, setPasscode] = useState("");
   const [error, setError] = useState(null);
 
   async function load() {
@@ -39,7 +40,8 @@ export default function Reports() {
     setRunning(true);
     setError(null);
     try {
-      const res = await fetch("/api/automation/run", { method: "POST" });
+      // Security: running the automation now requires the admin passcode.
+      const res = await fetch("/api/automation/run", { method: "POST", headers: { "x-admin-passcode": passcode } });
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || `HTTP ${res.status}`);
       await load();
@@ -61,9 +63,12 @@ export default function Reports() {
             <b>quality gate</b> (publish only if the Fact Checker passed it with at least 70% confidence) → <b>save</b> → <b>announce</b>.
           </p>
         </div>
-        <button className="primary" onClick={runNow} disabled={running}>
-          {running ? "Running… (about 1–2 minutes)" : "▶ Run the automation now"}
-        </button>
+        <div className="ask-row run-row">
+          <input type="password" placeholder="Admin passcode" value={passcode} onChange={(e) => setPasscode(e.target.value)} aria-label="Admin passcode" />
+          <button className="primary" onClick={runNow} disabled={running || !passcode}>
+            {running ? "Running… (about 1–2 minutes)" : "▶ Run now"}
+          </button>
+        </div>
       </section>
 
       {error && <div className="error">{error}</div>}
@@ -155,7 +160,7 @@ function ReviewBox({ report, onChange }) {
       <h3>⚑ Human review needed</h3>
       <p className="muted">{report.statusReason} Read the fact check below, then decide.</p>
       <div className="ask-row">
-        <input type="password" placeholder="Reviewer passcode" value={passcode} onChange={(e) => setPasscode(e.target.value)} />
+        <input type="password" placeholder="Admin passcode" value={passcode} onChange={(e) => setPasscode(e.target.value)} />
         <button className="primary" onClick={() => decide("approve")} disabled={!passcode}>
           Approve & publish
         </button>

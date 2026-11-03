@@ -75,5 +75,10 @@ export function qualityGate(result) {
   if (result.checker.verdict !== "pass") return { status: "needs_review", reason: "Fact Checker did not pass the answer." };
   if (result.checker.confidence < 0.7) return { status: "needs_review", reason: `Fact Checker confidence is only ${result.checker.confidence}.` };
   if (result.writer.needs_human_review) return { status: "needs_review", reason: result.writer.review_reason || "Report Writer asked for a human review." };
-  return { status: "published", reason: "Passed the fact check with high confidence." };
+  // Code-based checks (not the AI grading itself): every key number must be found in its cited
+  // query's real results, and the Fact Checker must have run at least one query of its own.
+  const unverified = result.planner.key_numbers.filter((k) => !k.verified);
+  if (unverified.length) return { status: "needs_review", reason: `${unverified.length} key number(s) could not be matched to query results by the code.` };
+  if (!result.queries.some((q) => q.by === "Fact Checker")) return { status: "needs_review", reason: "The Fact Checker did not run its own query." };
+  return { status: "published", reason: "Passed the AI fact check and the code's number check." };
 }

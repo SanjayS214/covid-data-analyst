@@ -49,15 +49,21 @@ FINAL OUTPUT (action "finish"), args:
     validateFinish(a, c) {
       if (typeof a.answer !== "string" || a.answer.length < 10) return { ok: false, error: '"answer" must be a sentence.' };
       if (!Array.isArray(a.key_numbers) || a.key_numbers.length === 0) return { ok: false, error: '"key_numbers" must list at least one number.' };
-      for (const k of a.key_numbers) {
+      const checked = [];
+      for (const k of a.key_numbers.slice(0, 8)) {
         if (!num(k.value)) return { ok: false, error: `key number "${k.label}" needs a numeric value.` };
         if (!queryExists(c, k.query)) return { ok: false, error: `key number "${k.label}" must cite a query number that you actually ran.` };
+        // Security: the CODE checks the number really appears in the cited query's results.
+        const found = valueInQuery(k.value, c.queries[k.query - 1]);
+        if (!found && k.unit !== "percent")
+          return { ok: false, error: `key number "${k.label}" (${k.value}) does not appear in query ${k.query}'s results. Cite the query that contains it, or run one that does.` };
+        checked.push({ ...k, verified: found }); // percentages may be calculated, so they're marked unverified
       }
       return {
         ok: true,
         value: {
           answer: a.answer,
-          key_numbers: a.key_numbers.slice(0, 8),
+          key_numbers: checked,
           assumptions: Array.isArray(a.assumptions) ? a.assumptions.slice(0, 5) : [],
         },
       };
@@ -192,4 +198,11 @@ function chartProblem(chart, ctx) {
   if (!q.columns.includes(chart.x)) return `Column "${chart.x}" is not in query ${q.number}. Columns: ${q.columns.join(", ")}.`;
   for (const y of ys) if (!q.columns.includes(y)) return `Column "${y}" is not in query ${q.number}. Columns: ${q.columns.join(", ")}.`;
   return null;
+}
+
+// Does this number appear (within 0.5%) in any cell of the query's saved rows?
+export function valueInQuery(value, query) {
+  if (!query) return false;
+  const tolerance = Math.max(0.5, Math.abs(value) * 0.005);
+  return query.rows.some((row) => Object.values(row).some((cell) => typeof cell === "number" && Math.abs(cell - value) <= tolerance));
 }

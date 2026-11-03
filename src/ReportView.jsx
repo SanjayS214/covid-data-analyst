@@ -106,6 +106,7 @@ export function ReportView({ planner, checker, writer, queries = [], usage, revi
         </div>
       )}
       {status === "published" && <div className="banner good">✓ Published automatically: {statusReason}</div>}
+      {status === "passed" && <div className="banner good">✓ {statusReason}</div>}
       {status === "approved" && <div className="banner good">✓ Approved by a human reviewer</div>}
       {status === "rejected" && <div className="banner bad">✗ Rejected by a human reviewer</div>}
 
@@ -118,7 +119,9 @@ export function ReportView({ planner, checker, writer, queries = [], usage, revi
           <div className="number" key={i}>
             <span className="number-v">{k.unit === "percent" ? `${full.format(k.value)}%` : compact.format(k.value)}</span>
             <span className="number-l">{k.label}</span>
-            <span className="number-src">from query {k.query}</span>
+            <span className="number-src">
+              from query {k.query} · {k.verified ? "✓ matched in the data" : "not auto-checked"}
+            </span>
           </div>
         ))}
       </div>
