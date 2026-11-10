@@ -61,6 +61,7 @@ async function callGemini(env, system, messages) {
   if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret is missing.");
   const candidates = [...new Set([workingGeminiModel, env.GEMINI_MODEL, ...GEMINI_FALLBACKS].filter(Boolean))];
   let lastError;
+  const retriedServerError = new Set(); // models already retried once after a temporary error
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
     const t0 = Date.now();
@@ -89,6 +90,18 @@ async function callGemini(env, system, messages) {
       continue; // try the next model name
     }
     if (res.status === 429) throw new Error("Gemini free-tier rate limit reached. Wait a minute and try again.");
+    // Google's servers are sometimes briefly overloaded (HTTP 500/502/503/504).
+    // Wait a moment and retry the same model once, then fall back to the next model.
+    if (res.status >= 500) {
+      console.log(`  [gemini] ${model} temporary error: ${body.error?.message || "unknown"}`);
+      lastError = `Gemini HTTP ${res.status}`;
+      if (!retriedServerError.has(model)) {
+        retriedServerError.add(model);
+        await new Promise((r) => setTimeout(r, 2000));
+        i--;
+      }
+      continue;
+    }
     if (!res.ok) {
       const err = new Error("The AI service returned an error");
       err.detail = `Gemini HTTP ${res.status}: ${body.error?.message || "unknown"}`;
@@ -101,6 +114,11 @@ async function callGemini(env, system, messages) {
       usage: { input: body.usageMetadata?.promptTokenCount || 0, output: body.usageMetadata?.candidatesTokenCount || 0 },
       model,
     };
+  }
+  if (/HTTP 5\d\d/.test(lastError || "")) {
+    const err = new Error("The AI service is busy right now. Please try again in a minute.");
+    err.detail = `All Gemini models failed; last: ${lastError}`;
+    throw err;
   }
   throw new Error(`No Gemini model worked (${lastError}). Set GEMINI_MODEL in wrangler.jsonc to a model listed in Google AI Studio.`);
 }
