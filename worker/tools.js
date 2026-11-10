@@ -34,12 +34,23 @@ export function checkSql(input) {
 
   // Every FROM / JOIN must read the COVID table or a named step (CTE) defined in this query.
   const ctes = new Set([...bare.matchAll(/(?:\bwith|,)\s*([a-z_][a-z0-9_]*)\s+as\s*\(/gi)].map((m) => m[1].toUpperCase()));
-  const sources = [...bare.matchAll(/\b(?:from|join)\s+([^\s(),]+)/gi)].map((m) => m[1].toUpperCase());
+  // Some functions use the word FROM inside their brackets, e.g. EXTRACT(YEAR FROM DATE).
+  // That FROM is not a table, so hide those calls before looking for tables.
+  // (Brackets that contain a SELECT, i.e. a subquery, are never hidden, so they still get checked.)
+  let scan = bare;
+  for (let prev = ""; prev !== scan; ) {
+    prev = scan;
+    scan = scan
+      .replace(/\b(extract|trim|substring|position|overlay)\s*\(([^()]*)\)/gi, (m, _f, inner) =>
+        /\b(select|join)\b/i.test(inner) ? m : "fn_value")
+      .replace(/\(([^()]*)\)/g, (m, inner) => (/\b(select|from|join)\b/i.test(inner) ? m : "_x"));
+  }
+  const sources = [...scan.matchAll(/\b(?:from|join)\s+([^\s(),]+)/gi)].map((m) => m[1].toUpperCase());
   if (sources.length === 0) return { ok: false, reason: "The query must read FROM the JHU_COVID_19 table." };
   for (const t of sources) {
     if (!ALLOWED_TABLES.has(t) && !ctes.has(t)) return { ok: false, reason: `Table "${t}" is not allowed. Only JHU_COVID_19 can be queried.` };
   }
-  if (/\bfrom\s+[^\s(),]+(\s+(as\s+)?[a-z_][a-z0-9_]*)?\s*,/i.test(bare))
+  if (/\bfrom\s+[^\s(),]+(\s+(as\s+)?[a-z_][a-z0-9_]*)?\s*,/i.test(scan))
     return { ok: false, reason: "Comma joins are not allowed; use one table." };
 
   // Always cap how many rows come back.
