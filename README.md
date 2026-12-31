@@ -4,6 +4,21 @@
 **Code:** https://github.com/SanjayS214/covid-data-analyst  
 **Built by:** Sanjay Sudhakar, AI Club at CU Boulder, Applied AI Development Program capstone
 
+> **Note:** the live demo ran on a Snowflake free trial that ended in November 2026, so the site's live answers may no longer load. The screenshots below were taken from the working site.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Ask the Analyst</b><br>A plain-English question goes through all 3 agents. The Fact Checker confirms the number with its own query, and the code checks it against the real rows.<br><br><img src="docs/screenshots/ask-the-analyst.png" alt="Ask the Analyst: India's worst COVID week, checked by 3 agents"></td>
+<td width="50%" valign="top"><b>Weekly Reports (the automation)</b><br>The weekly briefing passed the quality gate and was published. The history also shows a run that failed safely and was held for a human.<br><br><img src="docs/screenshots/weekly-report.png" alt="Weekly COVID Briefing published by the automation"></td>
+</tr>
+</table>
+
+**Data Explorer:** live weekly charts for any country, straight from Snowflake (no AI).
+
+<img src="docs/screenshots/data-explorer.png" alt="Data Explorer: US new cases per week" width="800">
+
 ## The problem and the user
 
 **User:** a public-health analyst (or any team member) who needs answers from a COVID database but doesn't write SQL.
@@ -64,6 +79,8 @@ Hardened after a security review by Fred Zorgdrager (each fix is marked `Securit
 | Agent writes wrong SQL (wrong country, wrong case type, double-counting) | Fact Checker re-derives the number another way and sends it back |
 | AI states a number that isn't in the data | Code rejects any key number that isn't found in its cited query's results |
 | Snowflake or the AI is down | The agent stops and reports the error. Nothing is published |
+| Safety check blocks a good query (happened once: it read `EXTRACT(YEAR FROM DATE)` as a table) | The run failed safely and was held for a human; the log showed the cause and the guardrail was fixed |
+| Gemini is briefly overloaded | Retries once, then switches to a backup model; if all are busy, it stops and publishes nothing |
 | Invalid JSON or a bad chart from the AI | Rejected and retried within the step limit |
 | Data limits | Data ends 2023-03-09; reported cases undercount infections. Shown as caveats |
 
